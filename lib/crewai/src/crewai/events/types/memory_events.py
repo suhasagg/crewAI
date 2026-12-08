@@ -1,6 +1,7 @@
 from typing import Any, Literal
 
 from crewai.events.base_events import BaseEvent
+from crewai.events.types.memory_recall_diagnostics import MemoryRecallDiagnostics
 
 
 class MemoryBaseEvent(BaseEvent):
@@ -38,6 +39,7 @@ class MemoryQueryCompletedEvent(MemoryBaseEvent):
     limit: int
     score_threshold: float | None = None
     query_time_ms: float
+    recall_diagnostics: MemoryRecallDiagnostics | None = None
 
 
 class MemoryQueryFailedEvent(MemoryBaseEvent):

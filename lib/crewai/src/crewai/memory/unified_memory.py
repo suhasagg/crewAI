@@ -22,6 +22,7 @@ from crewai.events.types.memory_events import (
     MemorySaveFailedEvent,
     MemorySaveStartedEvent,
 )
+from crewai.events.types.memory_recall_diagnostics import MemoryRecallDiagnostics
 from crewai.llms.base_llm import BaseLLM
 from crewai.memory.analyze import extract_memories_from_content
 from crewai.memory.storage.backend import StorageBackend
@@ -144,6 +145,13 @@ class Memory(BaseModel):
     query_analysis_threshold: int = Field(
         default=200,
         description="Queries shorter than this skip LLM analysis during deep recall.",
+    )
+    recall_diagnostics: bool = Field(
+        default=False,
+        description=(
+            "Include aggregate search and exploration counts in completed "
+            "memory recall events. Does not add provider calls or change results."
+        ),
     )
     read_only: bool = Field(
         default=False,
@@ -735,12 +743,19 @@ class Memory(BaseModel):
                 ),
             )
             start = time.perf_counter()
+            diagnostics = (
+                MemoryRecallDiagnostics(depth="shallow" if depth == "shallow" else "deep")
+                if self.recall_diagnostics
+                else None
+            )
 
             if depth == "shallow":
                 embedding = embed_text(self._embedder, query)
                 if not embedding:
                     results: list[MemoryMatch] = []
                 else:
+                    if diagnostics is not None:
+                        diagnostics.begin_search_round(1)
                     raw = self._storage.search(
                         embedding,
                         scope_prefix=effective_scope,
@@ -778,6 +793,7 @@ class Memory(BaseModel):
                     llm=self._llm,
                     embedder=self._embedder,
                     config=self._config,
+                    diagnostics=diagnostics,
                 )
                 flow.kickoff(
                     inputs={
@@ -799,6 +815,8 @@ class Memory(BaseModel):
                 except Exception:  # noqa: S110
                     pass  # Non-critical: don't fail recall because of touch
 
+            if diagnostics is not None:
+                diagnostics.complete(len(results))
             elapsed_ms = (time.perf_counter() - start) * 1000
             crewai_event_bus.emit(
                 self,
@@ -808,6 +826,7 @@ class Memory(BaseModel):
                     limit=limit,
                     score_threshold=None,
                     query_time_ms=elapsed_ms,
+                    recall_diagnostics=diagnostics,
                     source_type=_source,
                 ),
             )

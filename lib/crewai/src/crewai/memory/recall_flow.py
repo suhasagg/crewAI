@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from crewai.events.types.memory_recall_diagnostics import MemoryRecallDiagnostics
 from crewai.flow.flow import Flow, listen, router, start
 from crewai.memory.analyze import QueryAnalysis, analyze_query
 from crewai.memory.types import (
@@ -75,12 +76,14 @@ class RecallFlow(Flow[RecallState]):
         llm: Any,
         embedder: Any,
         config: MemoryConfig | None = None,
+        diagnostics: MemoryRecallDiagnostics | None = None,
     ) -> None:
         super().__init__(suppress_flow_events=True)
         self._storage = storage
         self._llm = llm
         self._embedder = embedder
         self._config = config or MemoryConfig()
+        self._diagnostics = diagnostics
 
     def _merged_categories(self) -> list[str] | None:
         """Return caller-supplied categories, or None if empty."""
@@ -124,6 +127,9 @@ class RecallFlow(Flow[RecallState]):
             for scope in self.state.candidate_scopes
         ]
 
+        if self._diagnostics is not None:
+            self._diagnostics.begin_search_round(len(tasks))
+
         findings: list[dict[str, Any]] = []
 
         if len(tasks) <= 1:
@@ -131,6 +137,8 @@ class RecallFlow(Flow[RecallState]):
                 try:
                     scope, results = _search_one(emb, sc)
                 except Exception:
+                    if self._diagnostics is not None:
+                        self._diagnostics.record_search_failure()
                     logger.warning(
                         "Storage search failed in recall flow, skipping scope",
                         exc_info=True,
@@ -160,6 +168,8 @@ class RecallFlow(Flow[RecallState]):
                     try:
                         scope, results = future.result()
                     except Exception:
+                        if self._diagnostics is not None:
+                            self._diagnostics.record_search_failure()
                         logger.warning(
                             "Storage search failed in recall flow, skipping scope",
                             exc_info=True,
@@ -303,6 +313,8 @@ class RecallFlow(Flow[RecallState]):
         from crewai.hooks.dispatch import HookAborted
 
         self.state.exploration_budget -= 1
+        if self._diagnostics is not None:
+            self._diagnostics.begin_exploration()
 
         enhanced = []
         for finding in self.state.chunk_findings:
