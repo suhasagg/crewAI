@@ -50,7 +50,7 @@ def messages_content_text(messages: list[LLMMessage]) -> str:
         # Preserve the legacy annotation for null content on any non-system role.
         if role == "assistant" or message.get("content") is None:
             names = [
-                call.get("function", {}).get("name", "unknown")
+                str(call.get("function", {}).get("name") or "unknown")
                 for call in message.get("tool_calls") or []
                 if isinstance(call, dict) and isinstance(call.get("function"), dict)
             ]
