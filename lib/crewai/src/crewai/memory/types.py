@@ -330,7 +330,7 @@ def embed_texts(embedder: Any, texts: list[str]) -> list[list[float]]:
     if not valid:
         return [[] for _ in texts]
 
-    result = embedder([t for _, t in valid])
+    result = list(embedder([t for _, t in valid]))
     if len(result) != len(valid):
         raise ValueError(
             f"Embedder returned {len(result)} embeddings for {len(valid)} texts"
